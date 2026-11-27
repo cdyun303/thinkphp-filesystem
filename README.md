@@ -5,15 +5,9 @@
 # 安装
 
 ```
-composer require shopwwi/webman-filesystem
+composer require cdyun/thinkphp-filesystem
 ```
 ## 使用方法
-
-- 阿里云 OSS 适配器(php7.X)
-
-```
-composer require "iidestiny/flysystem-oss:^3"
-```
 
 - 阿里云 OSS 适配器(php8.X)
 
@@ -26,25 +20,17 @@ composer require "iidestiny/flysystem-oss:^4"
 ```
 composer require "league/flysystem-aws-s3-v3:^3.0"
 ```
-- 七牛云适配器(php7.X)
 
-```
-composer require "overtrue/flysystem-qiniu:^2.0"
-```
 - 七牛云适配器(php8.X)
 
 ```
 composer require "overtrue/flysystem-qiniu:^3.0"
 ```
+
 - 内存适配器
 
 ```
 composer require "league/flysystem-memory:^3.0"
-```
-- 腾讯云 COS 适配器(php7.x)
-
-```
-composer require "overtrue/flysystem-cos:^4.0"
 ```
 
 - 腾讯云 COS 适配器(php8.x)
