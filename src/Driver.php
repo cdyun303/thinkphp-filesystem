@@ -56,11 +56,23 @@ abstract class Driver
     }
 
     /**
-     * 获取文件完整路径
-     * @param string $path
+     * 获取文件完整路径(不含前缀目录)
+     * 删除等功能需要使用该方法
+     * @param string $path 文件路径
+     * @param bool $realpath 是否返回绝对路径
      * @return string
      */
-    public function path(string $path): string
+    public function path(string $path, bool $realpath = false): string
+    {
+        return $path;
+    }
+
+    /**
+     * 获取文件完整路径(含前缀目录)
+     * @param string $path 文件路径
+     * @return string
+     */
+    public function fullPath(string $path): string
     {
         return $path;
     }
@@ -76,9 +88,38 @@ abstract class Driver
         return rtrim($url, '/') . '/' . ltrim($path, '/');
     }
 
+    /**
+     * 删除URL路径前缀
+     * @param string $url URL路径
+     * @param string $path 路径
+     * @return string
+     */
+    protected function deletePathWithUrl(string $url, string $path): string
+    {
+        if (str_starts_with($path, $url)) {
+            $path = substr($path, strlen($url));
+        }
+        return $path;
+    }
+
+    /**
+     * 获取文件URL
+     * @param string $path 文件路径
+     * @return string
+     */
     public function url(string $path): string
     {
         throw new \RuntimeException('This driver does not support retrieving URLs.');
+    }
+
+    /**
+     * 获取文件签名访问地址
+     * @param string $path 文件路径
+     * @return string
+     */
+    public function signUrl(string $path): string
+    {
+        throw new \RuntimeException('This driver does not support signing URLs.');
     }
 
     /**

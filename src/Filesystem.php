@@ -9,8 +9,11 @@ declare (strict_types=1);
 
 namespace Cdyun\ThinkphpFilesystem;
 
+use Cdyun\ThinkphpFilesystem\Driver\Aws;
 use Cdyun\ThinkphpFilesystem\Driver\Local;
-use Cdyun\ThinkphpFilesystem\Driver\OSS;
+use Cdyun\ThinkphpFilesystem\Driver\Oss;
+use Cdyun\ThinkphpFilesystem\Driver\Cos;
+use Cdyun\ThinkphpFilesystem\Driver\Qiniu;
 use League\Flysystem\FilesystemException;
 use think\File;
 
@@ -18,7 +21,10 @@ use think\File;
  * 文件系统
  * @mixin Driver
  * @mixin Local
- * @mixin OSS
+ * @mixin Oss
+ * @mixin Qiniu
+ * @mixin Cos
+ * @mixin Aws
  * */
 class Filesystem
 {
@@ -80,6 +86,8 @@ class Filesystem
      */
     public function __construct(?string $store = null, ?array $storeConfig = null)
     {
+        $this->fileInfo = new \stdClass();
+
         $this->store = $store ?? $this->getConfig('default', 'store');
         $this->config = $storeConfig ?? $this->getConfig('stores.' . $this->store, []);
         $this->fileSize = $this->getConfig('fileSize', 1024 * 200);
@@ -138,23 +146,23 @@ class Filesystem
 
     /**
      * 允许的文件大小
-     * @param int $size
+     * @param int|string $size
      * @return $this
      */
-    public function fileSize(int $size)
+    public function fileSize(int|string $size)
     {
-        $this->fileSize = $size;
+        $this->fileSize = intval($size);
         return $this;
     }
 
     /**
      * 允许的图片大小
-     * @param int $size
+     * @param int|string $size
      * @return $this
      */
-    public function imgSize(int $size)
+    public function imgSize(int|string $size)
     {
-        $this->imgSize = $size;
+        $this->imgSize = intval($size);
         return $this;
     }
 
@@ -167,6 +175,15 @@ class Filesystem
     {
         $this->store = $name;
         return $this;
+    }
+
+    /**
+     * 获取存储驱动
+     * @return string
+     */
+    public function getStore()
+    {
+        return $this->store;
     }
 
     /**
@@ -248,8 +265,13 @@ class Filesystem
      * @param File $file 文件对象
      * @param bool $isUnique 是否唯一
      */
-    public function move(File $file, bool $isUnique = false)
+    public function moveFile(File $file, bool $isUnique = false)
     {
+        // 自定义文件名，强制唯一
+        if ($this->fileName) {
+            $isUnique = true;
+        }
+
         $fileInfo = $this->prepareFiles($file);
         //验证上传文件
         $this->verifyFile($fileInfo);
@@ -257,29 +279,88 @@ class Filesystem
         $storageKey = $this->hash($fileInfo['pathName']);
         $extName = strtolower($fileInfo['ext']);
         if (!$isUnique) {
-            $storageKey = $this->hash($fileInfo['pathName']) . '_' . uniqid();
+            $this->fileName = $this->hash($fileInfo['pathName']) . '_' . uniqid() . '.' . $extName;
         } else {
-            $hasName = trim($this->path . '/' . $storageKey . '.' . $extName, '/');
+            if (!$this->fileName) {
+                $this->fileName = trim($this->path . '/' . $storageKey . '.' . $extName, '/');
+            }
             try {
-                if ($this->fileExists($hasName)) {
-                    $this->delete($hasName);
+                if ($this->fileExists($this->fileName)) {
+                    $this->delete($this->fileName);
                 }
             } catch (FilesystemException $e) {
                 throw new \RuntimeException($e->getMessage());
             }
         }
-        $fileName = $this->putFileAs($this->path, $file, $storageKey . '.' . $extName);
+        $fileName = $this->putFileAs($this->path, $file, $this->fileName);
         if (!$fileName) {
-            throw new \RuntimeException('上传失败：');
+            throw new \RuntimeException('上传失败：' . $this->getLastError());
         }
 
-        $filePath = $this->path($fileName);
-        $uploadInfo = new File($filePath);
         $this->fileInfo->realName = $file->getOriginalName();
-        $this->fileInfo->fileName = $uploadInfo->getFilename();
-        $this->fileInfo->originLink = $this->url($fileName);
-        $this->fileInfo->signLink = $this->url($fileName);
+        $this->fileInfo->fileName = $this->fileName;
+        $this->fileInfo->pathName = $this->fullPath($fileName);
+        $this->fileInfo->url = $this->url($fileName);
+        $this->fileInfo->signUrl = $this->signUrl($fileName);
         return $this->fileInfo;
+    }
+
+    /**
+     * 删除文件
+     * @param string $path 文件路径
+     */
+    public function deleteFile(string $path)
+    {
+        $path = $this->path($path);
+        $this->delete($path);
+    }
+
+    /**
+     * 验证配置参数
+     */
+    protected function verifyConfigByStore()
+    {
+        $aws = ['aki', 'sak', 'version', 'region', 'bucket', 'domain'];
+        $cos = ['app_id', 'secret_id', 'secret_key', 'region', 'bucket', 'domain'];
+        $local = ['root', 'domain', 'bucket'];
+        $oss = ['aki', 'aks', 'endpoint', 'bucket', 'domain'];
+        $qiniu = ['access_key', 'secret_key', 'bucket', 'domain'];
+
+        $keys = array_keys($this->config);
+        switch ($this->store) {
+            case 'aws':
+                $dff = array_diff($aws, $keys);
+                if (!empty($dff)) {
+                    throw new \RuntimeException('aws驱动参数缺失：' . implode(',', $dff));
+                }
+                break;
+            case 'cos':
+                $dff = array_diff($cos, $keys);
+                if (!empty($dff)) {
+                    throw new \RuntimeException('cos驱动参数缺失：' . implode(',', $dff));
+                }
+                break;
+            case 'local':
+                $dff = array_diff($local, $keys);
+                if (!empty($dff)) {
+                    throw new \RuntimeException('local驱动参数缺失：' . implode(',', $dff));
+                }
+                break;
+            case 'oss':
+                $dff = array_diff($oss, $keys);
+                if (!empty($dff)) {
+                    throw new \RuntimeException('oss驱动参数缺失：' . implode(',', $dff));
+                }
+                break;
+            case 'qiniu':
+                $dff = array_diff($qiniu, $keys);
+                if (!empty($dff)) {
+                    throw new \RuntimeException('qiniu驱动参数缺失：' . implode(',', $dff));
+                }
+                break;
+            default:
+                throw new \RuntimeException('暂不支持此驱动：' . $this->store);
+        }
     }
 
     /**
@@ -290,10 +371,16 @@ class Filesystem
      */
     public function __call($method, $arguments)
     {
+        // 验证配置参数
+        $this->verifyConfigByStore();
+
         $class = match ($this->store) {
+            'aws' => new Aws($this->config),
             'local' => new Local($this->config),
-            'oss' => new OSS($this->config),
-            default => throw new \RuntimeException('暂不支持此驱动'),
+            'oss' => new Oss($this->config),
+            'qiniu' => new Qiniu($this->config),
+            'cos' => new Cos($this->config),
+            default => throw new \RuntimeException('暂不支持此驱动：' . $this->store),
         };
         return $class->{$method}(...$arguments);
     }

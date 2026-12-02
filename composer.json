@@ -2,7 +2,7 @@
   "name": "cdyun/thinkphp-filesystem",
   "type": "library",
   "license": "MIT",
-  "description": "基于 league/flysystem实现文件系统驱动，支持本地、OSS、COS、Q牛云、AWS S3等，提供统一的文件操作接口。",
+  "description": "基于 league/flysystem实现文件系统驱动，支持本地、OSS、COS、七牛云、AWS S3等，提供统一的文件操作接口。",
   "keywords": [
     "php",
     "upload",
